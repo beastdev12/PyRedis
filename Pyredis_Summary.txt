@@ -1,0 +1,25 @@
+Here's a quick reference summary of the **PyRedis (v0.1.0)** draft organized by its core components:
+
+**Core Modules & Architecture**
+
+| Entity / Module | Role | Key Mechanism / Data Structure |
+| --- | --- | --- |
+| `pyredis/server.py` (`PyRedisServer`) | Non-blocking TCP server, connection pool, `INFO` metrics, graceful `SIGINT`/`SIGTERM` shutdown | `asyncio.start_server`, active writer `set`, rolling ops/sec counter |
+| `pyredis/protocol.py` (`RESPParser`, `RESPEncoder`) | Wire-level RESP2 streaming parser & encoder (`+`, `-`, `:`, `$`, `*`, inline commands) | Mutable `bytearray` buffer for fragmented TCP packets, Python 3.10+ `match`/`case` |
+| `pyredis/storage.py` (`StorageEngine`) | In-memory key-value engine & passive expiration checks | Python `dict` ($O(1)$ average lookup, insert, delete) |
+| `pyredis/expiration.py` (`ExpirationManager`) | Active & passive TTL eviction with lazy invalidation for updated/deleted keys | Binary min-heap (`heapq`: $O(1)$ peek, $O(\log N)$ pop) + background sweep loop |
+| `pyredis/persistence.py` (`AOFManager`) | Non-blocking Append-Only File durability & startup crash-recovery replay | `aiofiles` (with `asyncio.to_thread` fallback), configurable `appendfsync` (`always`, `everysec`, `no`) |
+| `pyredis/commands.py` (`CommandRouter`) | Modular command dispatcher & AOF mutation emitter | Decorator-based handler registry |
+
+**Supported Commands (v0.1.0)**
+
+* **Connection & Diagnostics**: `PING`, `ECHO`, `INFO [section]`, `CLIENT` (`SETNAME`/`GETNAME`/`ID`/`SETINFO`), `COMMAND`, `QUIT`
+* **Strings & Counters**: `SET` (`EX`, `PX`, `NX`, `XX`), `GET`, `DEL`, `EXISTS`, `MGET`, `MSET`, `INCR`, `DECR`, `INCRBY`
+* **TTL & Keyspace**: `EXPIRE`, `PEXPIRE`, `PEXPIREAT`, `TTL`, `PTTL`, `PERSIST`, `KEYS`, `DBSIZE`, `FLUSHDB`, `FLUSHALL`
+
+**Entrypoints & Tooling**
+
+* **Server**: `python3 -m pyredis --host 127.0.0.1 --port 6379 --aof-path appendonly.aof --appendfsync everysec` (or `--no-aof`)
+* **Interactive / One-Shot Client**: `python3 -m pyredis.cli -H 127.0.0.1 -p 6379` (also compatible with standard `redis-cli` and `redis-py`)
+* **Benchmark Runner**: `python3 -m pyredis.benchmark -n 10000 -c 50 -t set,get` (outputs RPS and p50/p95/p99/max latency in ms)
+* **Test Suite (`tests/`)**: `python3 -m unittest discover -s tests -v` — 21 passing tests across `test_protocol.py`, `test_storage_and_ttl.py`, `test_integration.py`, and `test_aof_recovery.py` (including real `SIGKILL` crash recovery and 20-client concurrent load).

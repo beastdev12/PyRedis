@@ -1,0 +1,66 @@
+﻿PyRedis Project Progress Tracker
+================================
+Last updated: 2026-11-27
+Project version reviewed: 0.3.4
+Source of scope: PyRedis Synopsis.txt, current README.md, source modules, tests, and prior local verification notes.
+
+CURRENT PROJECT STATE
+---------------------
+[✓] Async TCP server and RESP2 subset parser/encoder
+[✓] In-memory key-value storage and core string/key commands
+[✓] Active/passive TTL expiry with min-heap scheduling
+[✓] AOF persistence, replay, fsync policies, rewrite/compaction and recovery handling
+[✓] Built-in client and CLI; runpy RuntimeWarning regression fixed
+[✓] Application-level consistent-hash sharding proxy
+[✓] Process and in-process shard modes
+[✓] Live shard scale up/down with key and TTL migration
+[✓] Health checks, replacement/recovery and degraded state reporting
+[✓] Authentication via shared password and resource limits
+[✓] Benchmark and multi-client soak/scaling utility
+[✓] Automated test suite; latest recorded run: 35 passed with RuntimeWarning and ResourceWarning treated as errors
+[✓] Latest recorded live soak: 14,400 operations, 2,400 keys, 3 scale transitions, 0 errors, 0 mismatches
+
+SCOPE STATUS AGAINST THE SYNOPSIS
+---------------------------------
+Delivered in the Synopsis core scope:
+- Event-driven asyncio TCP server.
+- RESP parsing for simple strings, errors, integers, bulk strings, and arrays, including fragmented input.
+- Dict-backed key-value storage and command routing.
+- TTL expiry through passive checks and active min-heap task.
+- AOF durability and replay.
+
+Added beyond the original Synopsis core scope:
+- AOF rewrite, truncation/orphan recovery and rollback on AOF failure.
+- Operational security/resource controls, although current auth is a shared password rather than a complete user/role ACL system.
+- Application-level sharding proxy with consistent hashing, process workers, online migration, health recovery, and soak verification.
+- Warning-free CLI entrypoint and Windows/POSIX test support.
+
+Not implemented / future scope:
+- Native Redis Cluster protocol interoperability (hash slots and MOVED/ASK redirections); current cluster is a PyRedis application-level proxy.
+- Master-replica PSYNC replication and failover consensus.
+- Lists, sets, sorted sets, and the broader Redis data type/command ecosystem.
+- RDB snapshots and memory eviction policies such as LRU.
+- TLS, named users, role/command/key-prefix ACLs, and secret-at-rest encryption/key management.
+- Production capacity/SLO characterization at large data sizes and long durations.
+
+NEXT ACTIONS (suggested order)
+-----------------------------
+[P1] Define the intended deployment/security model. Add TLS and named users/ACLs before any untrusted-network use; clarify handling of user secrets and encryption keys.
+[P1] Add persistence operations guidance and tests for backup/restore across per-shard AOFs and recovery after shard replacement.
+[P2] Extend soak/load profiles and record repeatable throughput/latency/memory baselines on documented hardware.
+[P2] Decide whether native Redis Cluster client compatibility is required. If yes, specify and implement slot/redirect semantics; otherwise keep the current limitation prominent.
+[P3] Evaluate RDB snapshots, replica streaming, complex data types, and eviction as separate roadmap decisions rather than assuming they are part of the current deliverable.
+
+PROGRESS LOG
+------------
+2026-11-27 | Reviewed Synopsis against v0.3.4 README, package, and tests. Current implementation exceeds the original core cache/AOF scope with application-level sharding and online migration. Full strict-warning test run recorded as 35 passing. Live soak recorded 14,400 operations / 2,400 keys / 0 errors / 0 mismatches. Persistent local deployment currently has per-shard AOF data under cluster_data; preserve unless intentionally resetting the deployment.
+
+ONGOING UPDATE TEMPLATE
+-----------------------
+Date:
+Version / commit:
+Scope item completed:
+Evidence (tests, commands, metrics, review):
+Known issue or risk:
+Next action / owner:
+Status: Not started / In progress / Blocked / Done

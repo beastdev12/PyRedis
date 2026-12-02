@@ -1,0 +1,3 @@
+# PyRedis base runtime requires zero third-party dependencies (Python 3.10+ stdlib only).
+# For optional aiofiles async disk I/O or dev/test extras, see requirements-optional.txt
+# or install via: pip install ".[async-io]"

@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pyredis"
+version = "0.4.0"
+description = "PyRedis — Asynchronous In-Memory Key-Value Store & Auto-Scaling Cluster (RESP2)"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    { name = "Devesh Chauhan" },
+]
+# Base installation requires zero third-party packages (Python 3.10+ stdlib only).
+dependencies = []
+
+[project.optional-dependencies]
+async-io = [
+    "aiofiles>=23.0.0",
+]
+crypto = [
+    "cryptography>=41.0.0",
+]
+dev = [
+    "aiofiles>=23.0.0",
+    "cryptography>=41.0.0",
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "redis>=5.0.0",
+]
+
+[project.scripts]
+pyredis-server = "pyredis.__main__:main"
+pyredis-cluster = "pyredis.cluster:main"
+pyredis-cli = "pyredis.cli:main"
+pyredis-benchmark = "pyredis.benchmark:main"
+pyredis-soak = "pyredis.soak:main"
+pyredis-backup = "pyredis.backup:main"
+
+[tool.setuptools.packages.find]
+include = ["pyredis*"]

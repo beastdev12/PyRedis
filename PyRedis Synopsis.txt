@@ -1,0 +1,262 @@
+﻿ABSTRACT
+PyRedis is an asynchronous, in-memory key-value store built using Python 3 and asyncio. Designed as an event-driven system, it implements the Redis Serialization Protocol (RESP) to maintain full compatibility with existing Redis clients and tooling. By storing data structures directly in RAM and managing multiplexed non-blocking network I/O, PyRedis achieves microsecond-level data lookup and storage operations.
+
+
+The proposed database architecture features an active Time-To-Live (TTL) key expiration engine driven by a priority min-heap queue, along with Append-Only File (AOF) persistence for non-blocking durability. Through single-threaded asynchronous multiplexing, the system eliminates thread context-switching overhead while concurrently handling thousands of TCP connections.
+
+
+This project combines key computer science principles, including network protocol parsing, non-blocking I/O multiplexing, data structures, and asynchronous software design. It offers an lightweight, extensible platform that can be further enhanced with complex data types, RDB snapshotting, cluster replication, and LRU memory eviction mechanisms.
+INDEX
+S.NO
+	TOPIC
+	1
+	Introduction and Objective
+	2
+	Analysis1. Feasibility Study (i. Technical Study, ii. Economic Feasibility, iii. Operational Feasibility, iv. Scheduling Feasibility)2. Effectiveness3. Benefits4. Scalability
+	3
+	Logical System Design and Physical System Design1. Data Flow Diagram (DFD) (i. 0-Level, ii. 1-Level, iii. 2-Level)2. E-R Diagram3. Modules Chart4. Data structure Chart5. Class Diagram6. Site map7. Screen layout Design
+	4
+	H/W & S/W Requirements
+	5
+	Platform used for Developments
+	6
+	Types Of Reports6.1 Technical Reports6.2 User Reports6.3 Analytical Reports6.4 Compliance and Regulatory Reports6.5 Incident Reports
+	7
+	Future Enhancement
+	8
+	Limitations
+	9
+	Test Strategy
+	10
+	Reference/Bibliography
+	1. INTRODUCTION AND OBJECTIVES
+INTRODUCTION
+The landscape of data storage and retrieval has shifted significantly with the advent of high-traffic web applications, microservices, and real-time analytics. Traditional Relational Database Management Systems (RDBMS) such as PostgreSQL and MySQL rely heavily on disk-based storage. While modern Solid State Drives (SSDs) have improved I/O throughput, accessing data from a physical disk still incurs latency measured in milliseconds. In distributed systems where an application might require thousands of data lookups per second, this latency creates a bottleneck, leading to degraded application performance and poor user experience.
+
+
+To mitigate this, intermediate caching layers are deployed. In-memory data structures store data entirely within the volatile Random Access Memory (RAM) of the host machine. By eliminating disk I/O from the critical read/write path, data access times are reduced from milliseconds to microseconds.
+
+
+PyRedis is an asynchronous, in-memory key-value database system built entirely in Python. The system is designed to replicate the core mechanics and network protocols of Redis, the industry-standard in-memory data structure store. Traditional server architectures often rely on a thread-per-connection model. In such systems, every new client connecting to the server spawns a new OS-level thread. This approach fails at scale due to context-switching overhead and memory consumption per thread. PyRedis discards this model in favor of an event-driven, single-threaded architecture utilizing Python's asyncio library. This allows a single process to handle multiplexed I/O, maintaining thousands of concurrent Transmission Control Protocol (TCP) connections efficiently.
+
+
+PyRedis natively implements the Redis Serialization Protocol (RESP). RESP is a wire-level protocol that defines how commands and data are formatted as byte streams over TCP. By strictly adhering to RESP, PyRedis achieves interoperability with the existing Redis ecosystem. A user can connect to PyRedis using the standard redis-cli tool or any standard Redis client library written in Python, Node.js, Java, or Go, without requiring modifications to the client-side code.
+OBJECTIVES OF THE PROJECT
+The development of PyRedis is guided by several strict technical objectives, aimed at balancing high performance with data safety.
+
+
+1. Network I/O Optimization via Asynchronous Multiplexing
+The primary objective is to implement a non-blocking TCP server. Using the OS-level epoll (on Linux) or kqueue (on macOS) system calls, the server must monitor thousands of file descriptors simultaneously. When a socket is ready for reading or writing, the event loop wakes up the corresponding coroutine. This objective eliminates thread context-switching, keeping CPU utilization focused on parsing and data manipulation rather than thread management.
+
+
+2. Strict RESP Protocol Parsing
+The system must parse raw byte streams into logical Python data structures. The objective is to build a parser that correctly identifies and decodes the five basic RESP types:
+
+
+* Simple Strings (+)
+* Errors (-)
+* Integers (:)
+* Bulk Strings ($)
+* Arrays (*)
+
+
+The parser must handle fragmented TCP packets, buffering incomplete data until a full RESP command is assembled, identified by the carriage return and line feed (\r\n) terminator.
+
+
+3. Deterministic Data Storage and Retrieval
+The storage engine must utilize Python's highly optimized internal hash tables (dict). The objective is to ensure that basic commands such as GET, SET, and DEL operate with an average time complexity of O(1). Hash collisions must be handled internally by the runtime to ensure deterministic performance even as the dataset grows into millions of keys.
+
+
+4. Min-Heap Based Key Expiration (TTL)
+Data in a cache is often transient. The objective is to implement a Time-To-Live (TTL) engine. Instead of scanning all keys to find expired data (O(N) complexity), the system will use a minimum binary heap data structure. Every time a key is given a TTL, its expiration timestamp is pushed onto the heap. A background asynchronous task will continuously peek at the root of the heap (O(1)) and pop the key (O(log N)) if the current system time exceeds the timestamp, purging it from the main dictionary.
+
+
+5. Non-Blocking Data Durability (AOF)
+Because RAM is volatile, power loss results in total data destruction. The objective is to implement Append-Only File (AOF) persistence. Every command that mutates the state of the database (SET, DEL) will be formatted back into a RESP byte string and appended to a disk log. To prevent blocking the main event loop during disk I/O, this operation will utilize aiofiles to write to the file system asynchronously. On startup, the server will sequentially read this file and replay the commands to reconstruct the exact memory state.
+2. ANALYSIS
+1. Feasibility Study
+The feasibility study assesses the practicality of developing PyRedis within the constraints of time, budget, and technical capability.
+i. Technical Feasibility
+The project is technically highly feasible. Python 3 provides all necessary low-level primitives required to build a network server.
+
+
+* Networking: The asyncio.start_server factory provides direct access to non-blocking TCP sockets.
+* Data Structures: Python's C-based implementation of dictionaries is one of the most heavily optimized hash maps available in high-level programming. It utilizes a pseudo-random probing mechanism for conflict resolution.
+* Heap Management: The standard library heapq module provides an efficient implementation of the priority queue algorithm, necessary for the active expiration engine.
+
+
+The technical risk involves the Global Interpreter Lock (GIL) in CPython, which prevents true parallel execution on multiple CPU cores. However, because the workload is heavily I/O-bound (waiting for network packets) rather than CPU-bound, the single-threaded asynchronous model perfectly circumvents the GIL limitation for network throughput.
+ii. Economic Feasibility
+The economic feasibility is absolute. The project requires zero financial capital.
+
+
+* Software Costs: The Python interpreter, Git version control, and Linux operating systems are free and open-source.
+* Hardware Costs: The system is designed to run on commodity hardware. Initial development and testing require nothing more than a standard consumer laptop.
+* Deployment Costs: If deployed to the cloud, PyRedis can run on micro-instances (e.g., AWS t3.micro or DigitalOcean base droplets) which cost approximately $4 to $5 per month. The low memory footprint makes it highly cost-effective compared to enterprise database licenses.
+iii. Operational Feasibility
+Operational feasibility dictates how easily the end-user can interact with the system. PyRedis requires zero specific client-side installation other than standard Redis tools. System administrators can use standard bash scripts, crontab, or systemd to manage the PyRedis process. Monitoring can be done using the standard INFO command, which outputs metrics in the exact format expected by monitoring tools like Prometheus or Datadog's Redis integrations. Therefore, operational friction is negligible.
+iv. Scheduling Feasibility
+The project scope is constrained to a 6-week academic timeframe. The development schedule is broken down into modular phases to ensure timely delivery.
+
+
+* Week 1: Protocol Research & Boilerplate. Researching RESP specifications. Setting up the GitHub repository, basic project structure, and the main TCP listener loop.
+* Week 2: RESP Parser Implementation. Developing the decoder. Writing unit tests to ensure malformed byte strings do not crash the server but instead return proper -ERR RESP packets.
+* Week 3: Core Storage & Routing. Implementing the main memory dictionary. Mapping parsed command arrays to execution functions (GET, SET, DEL, PING, ECHO).
+* Week 4: Expiration Engine. Implementing EXPIRE and TTL commands. Building the passive expiration (checking on read) and the active min-heap background task.
+* Week 5: Persistence & Durability. Writing the AOF logger. Modifying state-changing commands to trigger disk appends. Writing the startup recovery loop to read .aof files.
+* Week 6: Benchmarking & Documentation. Running redis-benchmark to identify bottlenecks. Finalizing the project report, generating diagrams, and preparing the presentation.
+2. Effectiveness
+The effectiveness of PyRedis is measured by its latency and throughput under load.
+
+
+* Time Complexity Effectiveness: By utilizing hash tables, the cost of storing or retrieving a value is decoupled from the size of the database. Whether the database holds 10 keys or 1,000,000 keys, the CPU cycles required to execute a GET command remain constant.
+* Memory Overhead: Python objects carry a memory overhead (e.g., a standard integer in Python is 28 bytes compared to 4 bytes in C). However, for a caching layer, the effectiveness lies in speed over strict memory density. PyRedis is highly effective for datasets up to several gigabytes.
+* I/O Efficiency: Multiplexing thousands of connections through a single thread ensures the CPU L1/L2 caches remain hot, avoiding the cache invalidation that occurs during heavy OS thread context switching.
+3. Benefits
+* Ease of Modification: Being written in pure Python, any developer can read, understand, and modify the source code without needing to understand complex C macros or memory management (malloc/free).
+* Ecosystem Integration: Works out-of-the-box with existing infrastructure.
+* Tunable Persistence: The AOF mechanism provides a benefit over pure caches like Memcached, as data survives system reboots.
+* Deterministic Expiration: Unlike caching systems that randomly evict data when memory is full, the min-heap TTL approach guarantees that keys are removed at the exact second they expire, freeing memory predictably.
+4. Scalability
+Scalability in PyRedis must be viewed through two lenses: Vertical and Horizontal.
+
+
+Vertical Scalability (Scaling Up):
+PyRedis scales vertically based on single-core CPU frequency and RAM capacity. Because the event loop runs on a single thread, adding more CPU cores to the host machine does not increase throughput. However, higher clock speeds directly reduce the microsecond latency of command execution. The primary vertical limit is the Operating System's file descriptor limit (usually checked via ulimit -n). By increasing this limit to 65,535, PyRedis can scale to handle 65,000 concurrent client connections on a single machine.
+
+
+Horizontal Scalability (Scaling Out):
+To utilize multi-core processors, administrators can run multiple instances of PyRedis on different TCP ports (e.g., 6379, 6380, 6381). A load balancer or a client-side sharding algorithm (like consistent hashing) can route keys to specific instances. This allows PyRedis to scale infinitely across a cluster of machines, partitioning the dataset and multiplying total throughput.
+3. LOGICAL SYSTEM DESIGN AND PHYSICAL SYSTEM DESIGN
+System design translates the theoretical requirements into actionable software architecture.
+1. Data Flow Diagram (DFD)
+The Data Flow Diagrams map the trajectory of information from the client application, through the network stack, into memory, and down to the physical disk.
+i. 0-Level DFD (Context Diagram)
+The Context Diagram provides the highest-level view of the system as a single black-box process interacting with external entities.
+
+
+* Input: Raw TCP byte stream containing RESP-encoded commands.
+* Output: Raw TCP byte stream containing RESP-encoded results or errors.
+ii. 1-Level DFD (Subsystem Breakdown)
+This level breaks open the PyRedis Server Node to show the major internal processes: Network Handler, Command Processor, and Data Manager.
+iii. 2-Level DFD (Execution & Background Tasks)
+This level details the specific logic branching inside the Core Memory Storage, specifically focusing on the TTL expiration mechanics.
+2. E-R Diagram (Entity-Relationship mapped to Memory)
+While PyRedis is not a relational database, modeling the data entities helps visualize the memory layout. Key entities include: Server Instance, Client Connection, Data Dictionary, Expiration Heap, Key-Value Pair, and TTL Node.
+3. Modules
+The codebase is logically partitioned into distinct modules:
+
+
+* server.py: Contains the asyncio TCP server initialization, event loop management, and graceful shutdown signal handlers (SIGINT, SIGTERM).
+* protocol.py: Contains the RESPParser class. Responsible for converting raw RESP bytes into command structures and vice-versa.
+* storage.py: The core data engine. Contains the dictionary and methods for data manipulation.
+* expiration.py: Manages the priority queue logic and asynchronous background pruning of expired keys.
+* persistence.py: Manages disk I/O, AOF logging, and server boot recovery.
+4. Data Structure Chart
+System Component
+	Selected Data Structure
+	Justification & Complexity
+	Main Key-Value Store
+	Hash Map (Python dict)
+	Provides O(1) average time complexity for lookups, inserts, and deletions.
+	Active TTL Engine
+	Min-Heap (Array-based via heapq)
+	Keeps smallest expiration timestamp at index 0. O(1) peek, O(log N) removal.
+	TCP Read Buffer
+	Byte Array (bytearray)
+	Fast appending without memory reallocation overhead.
+	Connection Pool
+	Set (Python set)
+	O(1) add and remove of active client connections.
+	5. Class Diagram
+Key classes: PyRedisServer, ClientConnection, RESPParser, StorageEngine, RedisObject, TTLEngine, TTLNode, AOFLogger.
+6. Site Map / System Architecture Topology
+Client Applications -> Kernel TCP Stack -> OS epoll/kqueue -> Python Async Event Loop -> Memory Allocator (Dict / Min-Heap) -> Disk Subsystem (AOF Log).
+4. HARDWARE & SOFTWARE REQUIREMENTS
+Category
+	Component
+	Requirement Details
+	Hardware (Development)
+	Processor
+	Modern multi-core processor (Intel i3/i5, AMD Ryzen, Apple Silicon M1/M2). High single-core clock speed preferred.
+	
+
+	RAM
+	4 GB minimum (baseline usage < 30MB; higher capacity required for testing large datasets).
+	
+
+	Storage
+	50 MB for source code. SSD recommended for fast AOF file write testing.
+	Hardware (Production / Load Testing)
+	Processor
+	Intel Xeon or AWS Graviton processors (optimized for network I/O).
+	
+
+	RAM
+	16 GB to 64 GB, scaled according to expected caching dataset size.
+	
+
+	Storage
+	High IOPS NVMe SSDs required when AOF persistence is enabled to prevent disk stalls.
+	
+
+	Network
+	10 Gigabit Ethernet (10GbE) interface to manage high packet throughput without queuing delays.
+	Software Environments & Runtime
+	Operating System
+	Linux (Ubuntu 22.04 LTS, Debian 11, CentOS) recommended via epoll; macOS supported via kqueue; Windows requires WSL2.
+	
+
+	Language Runtime
+	Python 3.10 or higher (required for structural pattern matching in RESP parsing).
+	Tooling & Testing
+	redis-tools (redis-cli, redis-benchmark), pytest, and pytest-asyncio for async unit and integration testing.
+	
+
+	5. PLATFORM USED FOR DEVELOPMENTS
+1. The Python 3 asyncio Library
+Python's asyncio is the foundational platform for this project. Instead of creating a new OS thread for every incoming connection, asyncio runs a single Event Loop, allowing cooperative multitasking.
+
+
+2. The heapq Module
+Python provides heapq, an implementation of the heap queue algorithm. For the PyRedis TTL engine, storing tuples of (expiration_timestamp, key) ensures that the background sweep task only needs to check index 0.
+
+
+3. The aiofiles Library
+Standard file operations are blocking. The aiofiles platform delegates file I/O operations to a separate thread pool managed by the asyncio event loop.
+
+
+4. Structural Pattern Matching (Python 3.10+)
+The parsing of the RESP protocol heavily utilizes the match / case syntax introduced in Python 3.10 for clean, fast routing of byte prefixes (+, -, :, $, *).
+6. TYPES OF REPORTS
+6.1 Technical Reports (System Info)
+Generated dynamically via the INFO command. Standard output includes server info, connected clients, memory usage, and throughput statistics.
+6.2 Analytical Reports (Benchmarking)
+Performance benchmarking reports are generated using the redis-benchmark tool to establish baseline throughput under load.
+6.3 Compliance and Regulatory Reports (AOF Log)
+The Append-Only File (.aof) serves as a permanent compliance and audit log containing a chronological record of every mutating command.
+6.4 Incident and Error Reports
+Uncaught exceptions, malformed client data, or disk write failures generate incident reports in the console logs.
+7. FUTURE ENHANCEMENT
+1. Implementation of Complex Data Types: Adding Lists (collections.deque), Sets (native set), and Sorted Sets (ZSET via Skip List).
+2. RDB Snapshotting: AOF rewrite mechanism and RDB snapshotting using os.fork().
+3. Master-Replica Replication: Implementing PSYNC protocol for primary-replica node streaming over TCP.
+4. Eviction Policies: LRU (Least Recently Used) eviction algorithm when RAM limits are reached.
+8. LIMITATIONS
+1. Global Interpreter Lock (GIL) Limitation: CPython's GIL restricts execution to a single core per process, causing head-of-line blocking during heavy CPU-bound parsing/operations.
+2. Python Object Memory Overhead: High baseline memory overhead for Python objects compared to raw C structs.
+3. Limited Command Ecosystem: Currently implements core key-value subset (GET, SET, DEL, EXISTS, EXPIRE, TTL, PING, INFO) rather than all 200+ Redis commands.
+4. AOF fsync Bottlenecks: Physical disk IOPS saturation can propagate back to cause asyncio event loop tail latency spikes.
+9. TEST STRATEGY
+1. Unit Testing (Protocol & Storage Logic)
+Unit tests using pytest to verify RESP parsing (simple strings, errors, integers, bulk strings, arrays, incomplete frames) and Min-Heap TTL expiration logic.
+2. Integration Testing (Network & Client Interaction)
+End-to-end command execution tests using redis-py client and AOF crash recovery verification (writing keys, SIGKILL, restart, and data verification).
+3. Load Testing & Benchmarking
+Stress testing using redis-benchmark tool (redis-benchmark -h 127.0.0.1 -p 6379 -t set,get -n 100000 -c 100) to measure Requests Per Second and verify low latency under 100 parallel connections.
+10. REFERENCE/BIBLIOGRAPHY
+1. Redis Ltd. (n.d.). Redis Protocol Specification (RESP). https://redis.io/docs/reference/protocol-spec/
+2. Python Software Foundation. (n.d.). asyncio — Asynchronous I/O. https://docs.python.org/3/library/asyncio.html
+3. Sanfilippo, S. (2012). Redis internal architecture and the Event Loop. Antirez weblog. http://antirez.com/news/33
+4. Beazley, D. (2015). Python Concurrency from the Ground Up: LIVE!. PyCon Presentation. https://www.youtube.com/watch?v=MCs5OvhV9S4
+5. Fowler, M. (2010). NoSQL Distilled: A Brief Guide to the Emerging World of Polyglot Persistence. Addison-Wesley Professional. https://martinfowler.com/books/nosql.html

@@ -1,0 +1,90 @@
+﻿PyRedis Review and Test Guide (v0.3.4)
+=====================================
+
+Review summary
+--------------
+The v0.3.4 patch separates the internal RESP client from the CLI entrypoint. The runpy RuntimeWarning previously seen with `python -m pyredis.cli` now has a regression test and is fixed. The README describes application-level sharding clearly, including the lack of native Redis Cluster slots/MOVED redirections, per-shard AOF persistence, degraded-state behavior, and cross-shard transaction limitations.
+
+Test results
+------------
+- README-prescribed command: `python -W error::ResourceWarning -W error::RuntimeWarning -m unittest discover -s tests -v`
+- Result: 35 tests passed.
+- Coverage included AOF recovery/rollback/rewrite, both file I/O backends, truncated-tail recovery, consistent hashing, live and concurrent migration, health recovery, multiprocess shard crash recovery, concurrent soak/scaling, hardening, CLI warning-free entrypoints, TCP integration, protocol, storage, and TTL.
+- The first run under sandbox restrictions failed AOF/subprocess tests due temp-directory write permissions. Re-running with normal local filesystem/process permissions passed fully.
+
+Suggestions
+-----------
+1. Keep the strict warning-as-error test command in CI across Windows, Linux, and macOS.
+2. Add longer soak/load profiles with larger key counts and longer runs; current soak coverage is useful regression coverage but not a production capacity benchmark.
+3. Add a documented operational procedure for backup/restore of per-shard AOFs and for validating data after a shard replacement or node loss.
+4. For remote deployments, require network protections and TLS termination; RESP AUTH does not encrypt traffic.
+5. Treat multi-key scatter-gather operations as non-transactional across shards, as the README documents; callers should not assume cross-shard ACID behavior.
+
+Deployment for this follow-up
+-----------------------------
+- Previous PyRedis listeners were stopped before deployment; prior project cache directories and any prior cluster_data directory were cleared.
+- The v0.3.4 cluster is started on 127.0.0.1:6379 in process shard mode, with AOF enabled under ./cluster_data and the README default shard limits. The server is hosted in a visible CMD window; a second CMD is open for manual testing.
+- Verify current state with `python -m pyredis.cli -H 127.0.0.1 -p 6379 CLUSTER INFO`.
+
+Manual test commands
+--------------------
+Basic connectivity/topology:
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 PING
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 CLUSTER INFO
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 CLUSTER NODES
+
+CRUD, TTL, and multi-key routing:
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 SET demo:key hello
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 GET demo:key
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 SET demo:ttl expires EX 120
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 TTL demo:ttl
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 MSET demo:a 1 demo:b 2 demo:c 3
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 MGET demo:a demo:b demo:c
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 DBSIZE
+
+Manual scaling and data checks:
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 CLUSTER SCALE 3
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 CLUSTER INFO
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 GET demo:key
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 TTL demo:ttl
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 CLUSTER SCALE 2
+  python -m pyredis.cli -H 127.0.0.1 -p 6379 GET demo:key
+
+Soak test (README example; run against the live cluster):
+  python -m pyredis.soak -H 127.0.0.1 -p 6379 -c 12 -k 200 -r 3 --scale-sequence 3,4,2
+
+Actual-scenario guidance
+------------------------
+1. Start with disposable keys and record DBSIZE, sample GET values, and TTL values.
+2. Scale from 2 to 3 or 4 shards and back. Verify seeded keys and remaining TTLs after each change; compare CLUSTER INFO/NODES and migration counters.
+3. For concurrency checks, use two CMD windows: run the soak command in one while issuing reads/writes or scale commands in the other. Validate the final key/value count afterward.
+4. This deployment has AOF enabled. Test restart durability only when ready to close the visible server CMD: write a known key, stop gracefully with Ctrl+C, restart using the same `--data-dir ./cluster_data`, then verify the key. Do not delete cluster_data before that persistence check.
+5. Keep test data disposable and the listener bound to localhost. Use a separate deployment and security review before any network exposure.
+
+Live v0.3.4 deployment soak verification
+----------------------------------------
+- Ran README soak command against the persistent process-mode cluster on 127.0.0.1:6379: 12 clients, 200 keys/client, 3 rounds, scale sequence 3,4,2.
+- Result: 14,400 operations, 0 errors, 3 scale transitions, 2,400 keys verified, 0 mismatches; p95 latency 4.899 ms and p99 latency 22.873 ms in this local run.
+- Cluster remains healthy after soak. AOF files are now created under ./cluster_data by this new deployment; retain them for persistence checks and do not treat them as prior deployment data.
+
+Security and secret-protection recommendations
+----------------------------------------------
+The current RESP AUTH password is a single shared server credential. It does not provide user/role separation, command-level permissions, or encryption in transit. A client authenticated to the current API can issue KEYS * and read values permitted by the command set.
+
+1. Encrypt connections in transit
+Add native TLS support or document a supported TLS terminator for all client-to-proxy and proxy-to-shard traffic. Do not send AUTH passwords or user data over untrusted networks in plaintext. Keep localhost binding as the default.
+
+2. Add identity, roles, and command ACLs
+Replace or augment the shared requirepass with named users and revocable credentials. Support least-privilege roles/ACLs so application users can access only their allowed key prefixes and commands. Restrict administrative commands such as KEYS, FLUSHDB, BGREWRITEAOF, and CLUSTER SCALE. Provide separate admin and application identities, credential rotation, rate limiting, and audit logs that do not record secrets.
+
+3. Protect authentication credentials correctly
+Do not store raw user passwords or passkeys. Store only a salted, deliberately slow password verifier using Argon2id (preferred where available), scrypt, or PBKDF2 with reviewed parameters. SHA-256 is a one-way hash, not encryption; plain or fast SHA-256 is unsuitable for password storage because attackers can guess candidates cheaply. Use constant-time verifier comparison and secure credential reset/rotation flows.
+
+4. Protect stored user secrets from database operators
+For passkeys, tokens, and other retrievable secrets, use envelope encryption with an authenticated cipher such as AES-256-GCM or ChaCha20-Poly1305. Keep encryption keys outside PyRedis and its AOF files, ideally in a KMS/HSM with narrowly scoped service identities and rotation. Store only ciphertext and key/version metadata in values and AOF. Ensure backups, logs, crash dumps, and migration traffic do not expose plaintext.
+
+5. Set the right access boundary
+Encryption at rest alone cannot stop an operator with access to a running process that is authorized to decrypt data. If even PyRedis operators must not see user secrets, prefer client-side/end-to-end encryption where clients hold the decryption keys, or isolate decryption in a separately controlled service/HSM. Document that the server can route/store ciphertext without receiving plaintext where this model is required.
+
+6. Add security tests and operational guidance
+Test unauthenticated access denial, per-user command/key-prefix ACL enforcement (including KEYS and multi-key commands), TLS certificate validation, credential rotation/revocation, ciphertext-only AOF/backup contents, and key rotation/recovery. Avoid production passkeys in local tests and examples.

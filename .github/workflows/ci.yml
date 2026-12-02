@@ -1,0 +1,40 @@
+name: PyRedis Cross-Platform CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.11", "3.12"]
+        install-extras: [false, true]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install optional async-io and crypto extras
+        if: ${{ matrix.install-extras }}
+        run: python -m pip install ".[async-io,crypto]"
+
+      - name: Run full PyRedis test suite (strict ResourceWarning & RuntimeWarning)
+        run: python -W error::ResourceWarning -W error::RuntimeWarning -m unittest discover -s tests -v
+
+      - name: Verify CLI module entrypoints emit no RuntimeWarning
+        run: |
+          python -W error::RuntimeWarning -m pyredis.cli --help
+          python -W error::RuntimeWarning -m pyredis.cluster --help
+          python -W error::RuntimeWarning -m pyredis.benchmark --help
+          python -W error::RuntimeWarning -m pyredis.soak --help
+          python -W error::RuntimeWarning -m pyredis.backup --help
